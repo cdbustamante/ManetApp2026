@@ -12,6 +12,7 @@ package edu.espe.manetpoc1.modelos
 data class Vecino(
     val idNodo: String,         // ID Largo (Ej: C1_Juan_X9Z) - Para Logs y UI
     val idCorto: String,        // ID AODV (Ej: 1X9Z) - Para encabezados de paquetes
+    val direccionHardware: String, // MAC (BLE) o IP (WiFi)
     val tipoEnlace: TipoEnlace, // CRÍTICO: ¿Uso BluetoothGatt o Socket TCP?
     var ultimoVistoMs: Long     // Para saber si se desconectó
 ) {
@@ -33,6 +34,7 @@ data class Vecino(
          */
         fun crear(
             idNodo: String,
+            direccionHardware: String,
             tipo: TipoEnlace,
             ahoraMs: Long
         ): Vecino {
@@ -58,6 +60,7 @@ data class Vecino(
             return Vecino(
                 idNodo = idNodo,
                 idCorto = idCortoGenerado,
+                direccionHardware = direccionHardware,
                 tipoEnlace = tipo,
                 ultimoVistoMs = ahoraMs
             )
