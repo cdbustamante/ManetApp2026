@@ -6,12 +6,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.espe.manetpoc1.modelos.EstadoPing
 import edu.espe.manetpoc1.modelos.UsuarioUiState
 import edu.espe.manetpoc1.vistasModelos.DashboardViewModel
@@ -22,8 +22,8 @@ fun PantallaDashboard(
     viewModel: DashboardViewModel,
     alCerrarSesion: () -> Unit
 ) {
-    // Observamos el flujo del ViewModel. Si cambia, la pantalla se redibuja sola.
-    val listaUsuarios by viewModel.usuarios.collectAsState()
+    // CORRECCIÓN: Usar collectAsStateWithLifecycle para garantizar actualizaciones de UI
+    val listaUsuarios by viewModel.usuarios.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -48,7 +48,7 @@ fun PantallaDashboard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(listaUsuarios) { usuario ->
+            items(listaUsuarios, key = { it.id }) { usuario ->
                 ItemUsuario(
                     usuario = usuario,
                     onPingClick = { viewModel.ejecutarPing(usuario.id) }

@@ -1,5 +1,6 @@
 package edu.espe.manetpoc1.dominios.motores
 
+import android.util.Log
 import edu.espe.manetpoc1.modelos.Usuario
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,15 @@ class MotorUsuarios {
      * Se llama cuando llega un paquete ANN o cualquier paquete de control.
      */
     fun registrarOActualizar(usuario: Usuario) {
+        val esNuevo = !mapaUsuarios.containsKey(usuario.idNodo)
         mapaUsuarios[usuario.idNodo] = usuario
+        
+        if (esNuevo) {
+            Log.i("MotorUsuarios", "[FLUJO 5] ¡Usuario NUEVO registrado!: ${usuario.nombreVisible} (${usuario.idNodo})")
+        } else {
+            Log.d("MotorUsuarios", "Usuario actualizado: ${usuario.nombreVisible}")
+        }
+        
         notificarCambios()
     }
 
@@ -44,6 +53,7 @@ class MotorUsuarios {
         mapaUsuarios.entries.removeIf { !it.value.estaActivo(ahora, ventanaMs) }
 
         if (mapaUsuarios.size != inicial) {
+            Log.w("MotorUsuarios", "Limpieza: Se eliminaron ${inicial - mapaUsuarios.size} usuarios inactivos.")
             notificarCambios()
         }
     }
@@ -54,6 +64,8 @@ class MotorUsuarios {
     }
 
     private fun notificarCambios() {
-        _usuarios.value = mapaUsuarios.values.toList().sortedBy { it.nombreVisible }
+        val lista = mapaUsuarios.values.toList().sortedBy { it.nombreVisible }
+        _usuarios.value = lista
+        Log.d("MotorUsuarios", "[FLUJO 6] Notificando a UI. Total usuarios: ${lista.size}")
     }
 }

@@ -13,7 +13,7 @@ class GestorBateria(private val contexto: Context) {
     /**
      * Devuelve el porcentaje de batería actual (0 a 100).
      */
-    fun obtenerNivelBateria(): Int {
+    fun obtenerNivel(): Int {
         val servicioBateria = contexto.getSystemService(BATTERY_SERVICE) as BatteryManager
         // Retorna el valor de la propiedad de capacidad de batería
         return servicioBateria.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)

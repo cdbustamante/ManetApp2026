@@ -15,31 +15,28 @@ class RepositorioMetricasImpl(
 
     override fun registrarInicioSesion(nombre: String, idCorto: String, bateriaInicial: Int) {
         this.bateriaInicial = bateriaInicial
-        // Guardamos el nivel inicial para comparar al final
     }
 
     override fun registrarPing(idDestino: String, latenciaRuta: Long, latenciaDatos: Long, hops: Int) {
         val miId = ManejadorEstado.obtenerIdCorto()
         val total = latenciaRuta + latenciaDatos
 
-        // Llamamos al gestor CSV que ya tienes para escribir la fila
+        // CORRECCIÓN: Nombres de parámetros actualizados para coincidir con GestorCsv
         gestorCsv.registrarMetricaLatencia(
             origen = miId,
             destino = idDestino,
-            latenciaRuta = latenciaRuta,
-            latenciaData = latenciaDatos,
-            latenciaTotal = total
+            lRuta = latenciaRuta,
+            lData = latenciaDatos,
+            lTotal = total
         )
     }
 
     override fun guardarYExportar(bateriaFinal: Int, onResultado: (Boolean) -> Unit) {
         val nodo = ManejadorEstado.nodoLocal
         if (nodo != null) {
-            // Actualizamos los campos finales en el modelo NodoLocal
             nodo.bateriaFin = bateriaFinal
             nodo.finSesionMs = GestorTiempo.obtenerTiempoActualMs()
 
-            // Usamos tu función de GestorCsv para guardar la fila final del nodo
             gestorCsv.registrarDatosNodoFinal(nodo.aFilaCsv())
             onResultado(true)
         } else {

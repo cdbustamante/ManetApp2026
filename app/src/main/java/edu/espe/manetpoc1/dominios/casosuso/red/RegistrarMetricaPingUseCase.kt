@@ -1,5 +1,6 @@
 package edu.espe.manetpoc1.dominios.casosuso.red
 
+import android.util.Log
 import edu.espe.manetpoc1.dominios.contratos.RepositorioMetricas
 
 /**
@@ -18,11 +19,12 @@ class RegistrarMetricaPingUseCase(
         latenciaRuta: Long,
         latenciaDatos: Long
     ) {
+        Log.d("UseCaseMetrics", "Guardando métrica: $origen -> $destino (${latenciaDatos}ms)")
+        
         // En este POC simplificado, 'hops' no se está pasando desde el ACK,
-        // así que asumimos un valor base o 0. Para la tesis final se debería
-        // incluir el campo 'hops' en el paquete ACK.
+        // así que asumimos un valor base o 0.
         repositorioMetricas.registrarPing(
-            idDestino = destino, // En el ACK, el destino es quien respondió (el 'src' del paquete original)
+            idDestino = destino, 
             latenciaRuta = latenciaRuta,
             latenciaDatos = latenciaDatos,
             hops = 0 

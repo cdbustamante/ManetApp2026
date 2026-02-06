@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.NEARBY_WIFI_DEVICES) // Nuevo en Android 13
+            add(Manifest.permission.POST_NOTIFICATIONS)  // OBLIGATORIO para Servicios en Segundo Plano
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             add(Manifest.permission.BLUETOOTH_SCAN)
