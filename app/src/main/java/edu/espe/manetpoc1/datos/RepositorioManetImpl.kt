@@ -10,15 +10,11 @@ import edu.espe.manetpoc1.dominios.ManejadorEstado
 import edu.espe.manetpoc1.dominios.contratos.RepositorioManet
 import edu.espe.manetpoc1.modelos.TipoEnlace
 import edu.espe.manetpoc1.modelos.Vecino
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Fachada de Hardware: Orquesta los sensores físicos (BLE, WiFi).
- * AHORA CON ARRANQUE ESCALONADO PARA MEJORAR COEXISTENCIA EN CHIPS COMPARTIDOS.
  */
 class RepositorioManetImpl(
     private val context: Context,
@@ -31,59 +27,47 @@ class RepositorioManetImpl(
     private var jefeAdvertiser: BleJefeAdvertiser? = null
     private var miembroScanner: BleMiembroScanner? = null
     private var sensorWifi: SensorWifi? = null
-    
-    private val hardwareScope = CoroutineScope(Dispatchers.Default)
+
+    private val hardwareScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val colaEnviosBle = ConcurrentLinkedQueue<Pair<String, ByteArray>>()
-    private var bleListo = false
+
+    @Volatile
+    private var bleConectado = false
 
     override fun iniciarServicios() {
         Log.i("RepoManet", "[Fase 1] Iniciando Sensores Físicos...")
 
         hardwareScope.launch {
-            // 1. INICIAR BLE PRIMERO
-            try {
-                if (esJefe) {
-                    jefeAdvertiser = BleJefeAdvertiser(
-                        context = context,
-                        alRecibirDatos = { bytes, mac -> procesarEntradaFisica(bytes, mac) },
-                        alDetectarNuevoMiembro = { mac ->
-                            Log.i("RepoManet", "Físico: Cliente conectado ($mac). Iniciando Handshake...")
-                            bleListo = true
-                            procesarColaPendiente()
-                            iniciarHandshakeConReintento(mac, TipoEnlace.BLE)
-                        }
-                    ).apply { iniciarAnuncio() }
-                    bleListo = true 
-                } else {
-                    miembroScanner = BleMiembroScanner(
-                        context = context,
-                        alRecibirDatos = { bytes, mac -> procesarEntradaFisica(bytes, mac) },
-                        alConectarConJefe = { mac ->
-                            Log.i("RepoManet", "Físico: Conectado a Jefe ($mac). Iniciando Handshake...")
-                            bleListo = true
-                            procesarColaPendiente()
-                            iniciarHandshakeConReintento(mac, TipoEnlace.BLE)
-                        }
-                    ).apply { iniciarEscaneo() }
-                }
-            } catch (e: Exception) {
-                Log.e("RepoManet", "Error BLE", e)
+            if (esJefe) {
+                jefeAdvertiser = BleJefeAdvertiser(
+                    context = context,
+                    alRecibirDatos = { bytes, mac -> procesarEntradaFisica(bytes, mac) },
+                    alDetectarNuevoMiembro = { mac ->
+                        Log.i("RepoManet", "Físico: Cliente conectado ($mac)")
+                        bleConectado = true
+                        procesarColaPendiente()
+                        iniciarHandshakeConReintento(mac, TipoEnlace.BLE)
+                    }
+                ).apply { iniciarAnuncio() }
+            } else {
+                miembroScanner = BleMiembroScanner(
+                    context = context,
+                    alRecibirDatos = { bytes, mac -> procesarEntradaFisica(bytes, mac) },
+                    alConectarConJefe = { mac ->
+                        Log.i("RepoManet", "Físico: Conectado a Jefe ($mac)")
+                        bleConectado = true
+                        procesarColaPendiente()
+                        iniciarHandshakeConReintento(mac, TipoEnlace.BLE)
+                    }
+                ).apply { iniciarEscaneo() }
             }
 
-            // 2. PEQUEÑA PAUSA PARA ESTABILIZAR RADIO
             if (esPuente) {
-                Log.d("RepoManet", "Esperando estabilización de radio antes de iniciar WiFi...")
-                delay(3000) 
-
-                // 3. INICIAR WIFI DIRECT
-                try {
-                    sensorWifi = SensorWifi(context, esPuente, idCluster, 
-                        alRecibirPaquete = { bytes, ip -> procesarEntradaFisica(bytes, ip) }
-                    )
-                    sensorWifi?.iniciar()
-                } catch (e: Exception) {
-                    Log.e("RepoManet", "FATAL: Error iniciando WiFi", e)
-                }
+                delay(3000)
+                sensorWifi = SensorWifi(context, esPuente, idCluster, 
+                    alRecibirPaquete = { bytes, ip -> procesarEntradaFisica(bytes, ip) }
+                )
+                sensorWifi?.iniciar()
             }
         }
     }
@@ -91,33 +75,22 @@ class RepositorioManetImpl(
     private fun iniciarHandshakeConReintento(direccion: String, tipo: TipoEnlace) {
         hardwareScope.launch {
             val miIdLargo = ManejadorEstado.nodoLocal?.idNodo ?: "UNKNOWN"
-            val payloadHandshake = "HANDSHAKE|$miIdLargo"
-            
+            val payload = "HANDSHAKE|$miIdLargo".toByteArray()
             for (i in 1..3) {
                 Log.d("RepoManet", "Intento $i: Enviando Handshake a $direccion")
-                enviarPaquete(direccion, payloadHandshake.toByteArray())
-                delay(2000) 
+                enviarPaquete(direccion, payload)
+                delay(2000)
             }
         }
     }
 
     private fun procesarEntradaFisica(bytes: ByteArray, direccion: String) {
         val texto = String(bytes)
-        
         if (texto.startsWith("HANDSHAKE|")) {
             val idVecino = texto.substringAfter("|")
-            Log.i("RepoManet", "Handshake recibido de $idVecino ($direccion). Registrando Vecino.")
-            
-            val nuevoVecino = Vecino.crear(
-                idNodo = idVecino,
-                direccionHardware = direccion,
-                tipo = if (direccion.contains(":")) TipoEnlace.BLE else TipoEnlace.WIFI,
-                ahoraMs = System.currentTimeMillis()
-            )
-            
+            val nuevoVecino = Vecino.crear(idVecino, direccion, if (direccion.contains(":")) TipoEnlace.BLE else TipoEnlace.WIFI, System.currentTimeMillis())
             ManetService.motorVecinosInstancia?.registrarOActualizarVecino(nuevoVecino)
             ManetService.motorPaquetesInstancia?.saludarNuevoVecino(direccion)
-            
         } else {
             procesarPaqueteEntrante(bytes, direccion)
         }
@@ -125,23 +98,24 @@ class RepositorioManetImpl(
 
     override fun enviarPaquete(direccion: String, datos: ByteArray) {
         if (direccion.contains(":") && !direccion.contains(".")) { 
-            if (bleListo) enviarBleDirecto(direccion, datos)
-            else colaEnviosBle.add(Pair(direccion, datos))
-        } else if (direccion.contains(".") || !direccion.contains(":")) { 
+            if (bleConectado) {
+                if (esJefe) jefeAdvertiser?.enviarRespuesta(direccion, datos)
+                else miembroScanner?.escribirDatos(datos)
+            } else {
+                colaEnviosBle.add(direccion to datos)
+            }
+        } else { 
             sensorWifi?.enviarBytes(direccion, datos)
         }
     }
 
-    private fun enviarBleDirecto(direccion: String, datos: ByteArray) {
-        if (esJefe) jefeAdvertiser?.enviarRespuesta(direccion, datos)
-        else miembroScanner?.escribirDatos(datos)
-    }
-
     private fun procesarColaPendiente() {
-        while (!colaEnviosBle.isEmpty()) {
-            val (dir, data) = colaEnviosBle.poll() ?: break
-            enviarBleDirecto(dir, data)
-            Thread.sleep(50)
+        hardwareScope.launch {
+            while (colaEnviosBle.isNotEmpty()) {
+                val (dir, data) = colaEnviosBle.poll() ?: continue
+                enviarPaquete(dir, data)
+                delay(50)
+            }
         }
     }
 
@@ -149,5 +123,6 @@ class RepositorioManetImpl(
         jefeAdvertiser?.detener()
         miembroScanner?.detener()
         sensorWifi?.detener()
+        hardwareScope.cancel()
     }
 }

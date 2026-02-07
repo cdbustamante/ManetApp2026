@@ -4,7 +4,8 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.*
+import android.os.Build
+import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,13 +18,14 @@ import edu.espe.manetpoc1.vistasModelos.*
 
 class MainActivity : ComponentActivity() {
 
-    // Lista de permisos necesarios para MANET (Bluetooth y Ubicación)
     private val permisosNecesarios = mutableListOf<String>().apply {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(Manifest.permission.NEARBY_WIFI_DEVICES) // Nuevo en Android 13
-            add(Manifest.permission.POST_NOTIFICATIONS)  // OBLIGATORIO para Servicios en Segundo Plano
+            add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            add(Manifest.permission.POST_NOTIFICATIONS)
         }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             add(Manifest.permission.BLUETOOTH_SCAN)
             add(Manifest.permission.BLUETOOTH_ADVERTISE)
@@ -39,19 +41,23 @@ class MainActivity : ComponentActivity() {
     ) { permisos ->
         val todosConcedidos = permisos.all { it.value }
         if (todosConcedidos) {
-            verificarBluetoothEncendido()
+            verificarBluetoothEncendidoSeguro()
         } else {
-            Toast.makeText(this, "Se requieren permisos para la red MANET", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Se requieren permisos para operar la red MANET",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
-    // Launcher para solicitar encender Bluetooth
     private val enableBtLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { /* Resultado ignorado en POC, asumimos que el usuario lo encendió */ }
+    ) { /* POC: no validamos resultado */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         verificarPermisos()
 
         val repositorio = RepositorioRedReal()
@@ -60,23 +66,31 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val navController = rememberNavController()
-            NavHost(navController = navController, startDestination = "configuracion") {
+            NavHost(navController, startDestination = "configuracion") {
+
                 composable("configuracion") {
-                    PantallaConfiguracion(viewModel = configVM, alIniciarExitoso = {
-                        val intent = Intent(this@MainActivity, ManetService::class.java)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            startForegroundService(intent)
-                        } else {
-                            startService(intent)
+                    PantallaConfiguracion(
+                        viewModel = configVM,
+                        alIniciarExitoso = {
+                            val intent = Intent(this@MainActivity, ManetService::class.java)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            } else {
+                                startService(intent)
+                            }
+                            navController.navigate("dashboard")
                         }
-                        navController.navigate("dashboard")
-                    })
+                    )
                 }
+
                 composable("dashboard") {
-                    PantallaDashboard(viewModel = dashboardVM, alCerrarSesion = {
-                        stopService(Intent(this@MainActivity, ManetService::class.java))
-                        navController.popBackStack()
-                    })
+                    PantallaDashboard(
+                        viewModel = dashboardVM,
+                        alCerrarSesion = {
+                            stopService(Intent(this@MainActivity, ManetService::class.java))
+                            navController.popBackStack()
+                        }
+                    )
                 }
             }
         }
@@ -86,14 +100,29 @@ class MainActivity : ComponentActivity() {
         val faltantes = permisosNecesarios.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
+
         if (faltantes.isNotEmpty()) {
             requestPermissionLauncher.launch(faltantes.toTypedArray())
         } else {
-            verificarBluetoothEncendido()
+            verificarBluetoothEncendidoSeguro()
         }
     }
 
-    private fun verificarBluetoothEncendido() {
+    /**
+     * ✔ FUNCIÓN CRÍTICA CORREGIDA
+     * Nunca toca Bluetooth si BLUETOOTH_CONNECT no está concedido (Android 12+)
+     */
+    private fun verificarBluetoothEncendidoSeguro() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val permiso = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+            if (permiso != PackageManager.PERMISSION_GRANTED) {
+                return
+            }
+        }
+
         val bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
         if (bluetoothAdapter?.isEnabled == false) {
             val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)

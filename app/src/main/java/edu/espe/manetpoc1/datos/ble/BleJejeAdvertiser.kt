@@ -1,1 +1,0 @@
-// Archivo renombrado a BleJefeAdvertiser.kt
