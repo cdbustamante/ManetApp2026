@@ -11,11 +11,12 @@ import android.content.Context.BATTERY_SERVICE
 class GestorBateria(private val contexto: Context) {
 
     /**
-     * Devuelve el porcentaje de batería actual (0 a 100).
+     * Devuelve la carga de batería actual en microamperios-hora (µAh).
+     * Proporciona una granularidad mucho mayor que el porcentaje simple para análisis de tesis.
      */
     fun obtenerNivel(): Int {
         val servicioBateria = contexto.getSystemService(BATTERY_SERVICE) as BatteryManager
-        // Retorna el valor de la propiedad de capacidad de batería
-        return servicioBateria.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        // BATTERY_PROPERTY_CHARGE_COUNTER: Carga restante en microamperios-hora (µAh).
+        return servicioBateria.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
     }
 }

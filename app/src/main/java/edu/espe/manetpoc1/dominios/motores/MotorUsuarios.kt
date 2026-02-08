@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 class MotorUsuarios {
     // Estado interno: Mapa para búsqueda rápida por ID Largo
     private val mapaUsuarios = mutableMapOf<String, Usuario>()
+    
+    // Contador de fallos de Ping por usuario (idCorto -> fallos)
+    private val fallosPorUsuario = mutableMapOf<String, Int>()
 
     // Estado para la UI: Lista observable
     private val _usuarios = MutableStateFlow<List<Usuario>>(emptyList())
@@ -26,6 +29,9 @@ class MotorUsuarios {
         val esNuevo = !mapaUsuarios.containsKey(usuario.idNodo)
         mapaUsuarios[usuario.idNodo] = usuario
         
+        // Si vuelve a aparecer, reseteamos sus fallos
+        fallosPorUsuario[usuario.idCorto] = 0
+        
         if (esNuevo) {
             Log.i("MotorUsuarios", "[FLUJO 5] ¡Usuario NUEVO registrado!: ${usuario.nombreVisible} (${usuario.idNodo})")
         } else {
@@ -33,6 +39,31 @@ class MotorUsuarios {
         }
         
         notificarCambios()
+    }
+
+    /**
+     * Incrementa el contador de fallos para un usuario.
+     * Si llega a 2, se elimina.
+     */
+    fun registrarFalloPing(idCorto: String) {
+        val fallos = (fallosPorUsuario[idCorto] ?: 0) + 1
+        fallosPorUsuario[idCorto] = fallos
+        
+        Log.w("MotorUsuarios", "Fallo detectado para $idCorto. Total fallos: $fallos")
+        
+        if (fallos >= 2) {
+            Log.e("MotorUsuarios", "Eliminando usuario $idCorto por inactividad (2 fallos)")
+            eliminarPorIdCorto(idCorto)
+        }
+    }
+
+    private fun eliminarPorIdCorto(idCorto: String) {
+        val idLargo = obtenerIdLargo(idCorto)
+        if (idLargo != null) {
+            mapaUsuarios.remove(idLargo)
+            fallosPorUsuario.remove(idCorto)
+            notificarCambios()
+        }
     }
 
     /**
@@ -60,6 +91,7 @@ class MotorUsuarios {
 
     fun limpiarTodo() {
         mapaUsuarios.clear()
+        fallosPorUsuario.clear()
         notificarCambios()
     }
 

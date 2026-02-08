@@ -37,7 +37,7 @@ fun PantallaConfiguracion(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Selector simple de Rol (Podría ser un Dropdown)
+            // Selector simple de Rol
             Text("Rol del Nodo:")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("MIEMBRO", "JEFE", "PUENTE").forEach { r ->
@@ -49,12 +49,17 @@ fun PantallaConfiguracion(
                 }
             }
 
-            OutlinedTextField(
-                value = cluster,
-                onValueChange = { cluster = it },
-                label = { Text("ID Cluster") },
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Selector de ID Cluster
+            Text("ID Cluster:")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("1", "2").forEach { c ->
+                    FilterChip(
+                        selected = cluster == c,
+                        onClick = { cluster = c },
+                        label = { Text(c) }
+                    )
+                }
+            }
 
             Button(
                 onClick = { viewModel.iniciarNodo(nombre, rol, cluster, alIniciarExitoso) },

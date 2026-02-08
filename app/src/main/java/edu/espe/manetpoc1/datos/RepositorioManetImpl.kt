@@ -5,9 +5,11 @@ import android.util.Log
 import edu.espe.manetpoc1.ManetService
 import edu.espe.manetpoc1.datos.ble.BleJefeAdvertiser
 import edu.espe.manetpoc1.datos.ble.BleMiembroScanner
+import edu.espe.manetpoc1.datos.csv.GestorCsv
 import edu.espe.manetpoc1.datos.wifi.SensorWifi
 import edu.espe.manetpoc1.dominios.ManejadorEstado
 import edu.espe.manetpoc1.dominios.contratos.RepositorioManet
+import edu.espe.manetpoc1.modelos.Paquete
 import edu.espe.manetpoc1.modelos.TipoEnlace
 import edu.espe.manetpoc1.modelos.Vecino
 import kotlinx.coroutines.*
@@ -21,6 +23,7 @@ class RepositorioManetImpl(
     private val esJefe: Boolean,
     private val esPuente: Boolean,
     private val idCluster: Int,
+    private val gestorCsv: GestorCsv,
     private val procesarPaqueteEntrante: (ByteArray, String) -> Unit
 ) : RepositorioManet {
 
@@ -88,15 +91,38 @@ class RepositorioManetImpl(
         val texto = String(bytes)
         if (texto.startsWith("HANDSHAKE|")) {
             val idVecino = texto.substringAfter("|")
-            val nuevoVecino = Vecino.crear(idVecino, direccion, if (direccion.contains(":")) TipoEnlace.BLE else TipoEnlace.WIFI, System.currentTimeMillis())
-            ManetService.motorVecinosInstancia?.registrarOActualizarVecino(nuevoVecino)
-            ManetService.motorPaquetesInstancia?.saludarNuevoVecino(direccion)
+            val miClusterPrefix = "C${ManejadorEstado.nodoLocal?.clusterId ?: 1}_"
+
+            // FILTRO DE CLUSTER: Aceptar si el vecino es del mismo cluster O si SOY un PUENTE.
+            if (idVecino.startsWith(miClusterPrefix) || esPuente) {
+                Log.i("RepoManet", "Handshake aceptado de $idVecino (esPuente: $esPuente)")
+                val nuevoVecino = Vecino.crear(
+                    idVecino, 
+                    direccion, 
+                    if (direccion.contains(":")) TipoEnlace.BLE else TipoEnlace.WIFI, 
+                    System.currentTimeMillis()
+                )
+                ManetService.motorVecinosInstancia?.registrarOActualizarVecino(nuevoVecino)
+                ManetService.motorPaquetesInstancia?.saludarNuevoVecino(direccion)
+            } else {
+                Log.w("RepoManet", "Handshake RECHAZADO: $idVecino no pertenece al cluster $miClusterPrefix")
+            }
         } else {
             procesarPaqueteEntrante(bytes, direccion)
         }
     }
 
     override fun enviarPaquete(direccion: String, datos: ByteArray) {
+        // REGISTRO DE PAQUETE EN CSV
+        try {
+            val paquete = Paquete.desdeBytes(datos)
+            if (paquete != null) {
+                gestorCsv.registrarPaqueteEnviado(paquete)
+            }
+        } catch (e: Exception) {
+            Log.v("RepoManet", "Paquete no serializado (posible Handshake)")
+        }
+
         if (direccion.contains(":") && !direccion.contains(".")) { 
             if (bleConectado) {
                 if (esJefe) jefeAdvertiser?.enviarRespuesta(direccion, datos)

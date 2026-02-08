@@ -81,7 +81,10 @@ class BleMiembroScanner(
                 Log.d("BleMiembro", "Conectado. Solicitando MTU...")
                 gatt.requestMtu(185)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                Log.w("BleMiembro", "Desconectado del Jefe.")
+                Log.w("BleMiembro", "Desconectado del Jefe. Reiniciando escaneo...")
+                gatt.close()
+                gattJefe = null
+                iniciarEscaneo()
             }
         }
 

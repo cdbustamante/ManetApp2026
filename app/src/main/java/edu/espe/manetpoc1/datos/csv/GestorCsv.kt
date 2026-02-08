@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import edu.espe.manetpoc1.modelos.Paquete
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileWriter
@@ -22,18 +23,27 @@ class GestorCsv(private val contexto: Context) {
 
     private val NOMBRE_METRICAS = "metricas_latencia.csv"
     private val NOMBRE_NODO = "datos_nodo.csv"
+    private val NOMBRE_PAQUETES = "paquetes_enviados.csv"
 
     private val HEADER_METRICAS = "nodo_origen,nodo_destino,latencia_ruta_ms,latencia_data_ms,latencia_total_ms"
-    private val HEADER_NODO = "id_nodo,rol,bateria_inicio,bateria_fin,inicio_sesion_ms,fin_sesion_ms"
+    // Actualizado a uah para mayor precisión en la tesis
+    private val HEADER_NODO = "id_nodo,rol,bateria_inicio_uah,bateria_fin_uah,inicio_sesion_ms,fin_sesion_ms"
+    private val HEADER_PAQUETES = "tipo,src,dst,sender,id_msg,ttl,hops,t0,ref_id,payload"
 
     fun inicializarArchivos() {
         escribirPrivado(NOMBRE_METRICAS, HEADER_METRICAS, null)
         escribirPrivado(NOMBRE_NODO, HEADER_NODO, null)
+        escribirPrivado(NOMBRE_PAQUETES, HEADER_PAQUETES, null)
     }
 
     fun registrarMetricaLatencia(origen: String, destino: String, lRuta: Long, lData: Long, lTotal: Long) {
         val fila = "$origen,$destino,$lRuta,$lData,$lTotal"
         escribirPrivado(NOMBRE_METRICAS, HEADER_METRICAS, fila)
+    }
+
+    fun registrarPaqueteEnviado(p: Paquete) {
+        val fila = "${p.tipo},${p.src},${p.dst},${p.sender},${p.id},${p.ttl},${p.hops},${p.t0},${p.refId ?: "-"},${p.payload}"
+        escribirPrivado(NOMBRE_PAQUETES, HEADER_PAQUETES, fila)
     }
 
     fun registrarDatosNodoFinal(datosFila: String) {
@@ -61,6 +71,7 @@ class GestorCsv(private val contexto: Context) {
         val timestamp = System.currentTimeMillis()
         copiarAPublico(NOMBRE_METRICAS, "metricas_${timestamp}.csv")
         copiarAPublico(NOMBRE_NODO, "nodo_${timestamp}.csv")
+        copiarAPublico(NOMBRE_PAQUETES, "paquetes_enviados_${timestamp}.csv")
     }
 
     private fun copiarAPublico(nombreOrigen: String, nombreDestino: String) {

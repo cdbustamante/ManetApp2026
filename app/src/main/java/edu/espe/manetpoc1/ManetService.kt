@@ -82,6 +82,7 @@ class ManetService : Service() {
             esJefe = ManejadorEstado.nodoLocal?.rol == RolNodo.JEFE,
             esPuente = ManejadorEstado.nodoLocal?.rol == RolNodo.PUENTE,
             idCluster = ManejadorEstado.nodoLocal?.clusterId ?: 1,
+            gestorCsv = gestorCsv,
             procesarPaqueteEntrante = { bytes, hwAddr ->
                 motorPaquetes.procesarEntrada(bytes, hwAddr)
             }

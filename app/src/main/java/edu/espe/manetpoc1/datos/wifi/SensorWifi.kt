@@ -11,6 +11,7 @@ import edu.espe.manetpoc1.modelos.Vecino
 
 /**
  * Implementación del sensor WiFi Direct con Receiver integrado.
+ * Resiliencia añadida: Reinicia el descubrimiento si se pierde la conexión.
  */
 class SensorWifi(
     private val contexto: Context,
@@ -32,10 +33,14 @@ class SensorWifi(
 
         Log.i("WiFiSensor", "Iniciando WiFi Direct como PUENTE (Cluster $idCluster)")
 
-        // 1. REGISTRAR RECEIVER (¡La pieza que faltaba!)
+        // REGISTRAR RECEIVER
         registrarReceiver()
 
-        // 2. INICIAR LÓGICA DE GRUPO/DESCUBRIMIENTO
+        iniciarLogicaConexion()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun iniciarLogicaConexion() {
         if (idCluster == 1) {
             manager?.createGroup(canal, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
@@ -44,6 +49,13 @@ class SensorWifi(
                 }
                 override fun onFailure(reason: Int) { 
                     Log.e("WiFiSensor", "Error creando grupo: $reason") 
+                    // Reintentar si falla la creación del grupo (ej: busy)
+                    if (reason == WifiP2pManager.BUSY) {
+                        manager?.removeGroup(canal, object : WifiP2pManager.ActionListener {
+                            override fun onSuccess() { iniciarLogicaConexion() }
+                            override fun onFailure(r: Int) {}
+                        })
+                    }
                 }
             })
         } else {
@@ -54,25 +66,22 @@ class SensorWifi(
     }
 
     private fun registrarReceiver() {
+        if (receiver != null) {
+            try { contexto.unregisterReceiver(receiver) } catch (e: Exception) {}
+        }
+
         val intentFilter = IntentFilter().apply {
             addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
             addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
+            addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
         }
 
-        // Callback para cuando se establece conexión IP
         receiver = WifiDirectReceiver(manager, canal) { ipDestino ->
-            Log.i("WiFiSensor", "¡CONEXIÓN WIFI ESTABLECIDA con $ipDestino!")
-            
-            // INICIAR HANDSHAKE FÍSICO MANUALMENTE
-            // Como SensorWifi no tiene acceso directo a 'iniciarHandshakeFisico' del Repo (es privado),
-            // simulamos la recepción de un paquete 'dummy' para que el Repo registre al vecino
-            // O MEJOR: Enviamos el Handshake nosotros mismos si somos el Cliente.
-            
-            // Nota: En WiFi Direct, el Cliente siempre sabe la IP del Dueño (192.168.49.1).
-            // El Dueño no sabe la IP del cliente fácilmente hasta que el cliente le habla.
-            // Por tanto, el CLIENTE debe iniciar el saludo.
-            
-            if (ipDestino != "ESPERAR_SALUDO") {
+            if (ipDestino == "DISCONNECTED") {
+                Log.w("WiFiSensor", "Desconexión detectada. Reiniciando lógica...")
+                iniciarLogicaConexion()
+            } else if (ipDestino != "ESPERAR_SALUDO") {
+                Log.i("WiFiSensor", "¡CONEXIÓN WIFI ESTABLECIDA con $ipDestino!")
                 enviarSaludoInicial(ipDestino)
             }
         }
@@ -87,18 +96,28 @@ class SensorWifi(
     }
 
     private fun iniciarServidorEscucha() {
-        servidorSocket = ServidorSocketWifi { bytes, ipEmisor ->
-            Log.d("WiFiSensor", "Datos recibidos por Socket de $ipEmisor")
-            alRecibirPaquete(bytes, ipEmisor)
+        if (servidorSocket == null) {
+            servidorSocket = ServidorSocketWifi { bytes, ipEmisor ->
+                Log.d("WiFiSensor", "Datos recibidos por Socket de $ipEmisor")
+                alRecibirPaquete(bytes, ipEmisor)
+            }
+            servidorSocket?.iniciar()
         }
-        servidorSocket?.iniciar()
     }
 
     @SuppressLint("MissingPermission")
     private fun descubrirYConectarse() {
         manager?.discoverPeers(canal, object : WifiP2pManager.ActionListener {
             override fun onSuccess() { Log.d("WiFiSensor", "Busqueda de pares OK.") }
-            override fun onFailure(reason: Int) { Log.e("WiFiSensor", "Fallo busqueda: $reason") }
+            override fun onFailure(reason: Int) { 
+                Log.e("WiFiSensor", "Fallo busqueda: $reason")
+                // Reintentar tras un breve delay si falla
+                if (reason == WifiP2pManager.BUSY) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        descubrirYConectarse()
+                    }, 5000)
+                }
+            }
         })
     }
 
@@ -114,6 +133,7 @@ class SensorWifi(
         } catch (e: Exception) {}
         
         servidorSocket?.detener()
+        servidorSocket = null
         manager?.removeGroup(canal, null)
     }
 }

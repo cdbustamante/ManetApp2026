@@ -11,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * El Cerebro del protocolo AODV-Lite.
- * AHORA CON SEPARACIÓN ESTRICTA: ANN no afecta la tabla de rutas.
  */
 class MotorPaquetes(
     private val repositorio: RepositorioManet,
@@ -23,9 +22,6 @@ class MotorPaquetes(
 ) {
     private val pingsEnVuelo = ConcurrentHashMap<String, ContextoPing>()
     
-    // Cola para guardar paquetes DATA que esperan que se descubra una ruta
-    private val paquetesPendientesDeRuta = ConcurrentHashMap<String, Paquete>()
-
     private data class ContextoPing(
         val promesa: CompletableDeferred<ResultadoPing>,
         var t0Ruta: Long = 0,    
@@ -57,16 +53,13 @@ class MotorPaquetes(
             val deferred = CompletableDeferred<ResultadoPing>()
             val contexto = ContextoPing(deferred)
 
-            // 1. Verificar Ruta
             val ruta = motorRutas.buscarRuta(idDestino)
 
             if (ruta != null) {
-                // CASO A: RUTA EXISTE
                 Log.i("MotorPaquetes", "Ruta existente hacia $idDestino. Enviando DATA directo.")
                 contexto.latenciaRuta = 0
                 enviarDataPing(idDestino, contexto)
             } else {
-                // CASO B: NO HAY RUTA -> INICIAR RREQ
                 Log.i("MotorPaquetes", "No hay ruta hacia $idDestino. Iniciando RREQ.")
                 contexto.t0Ruta = System.currentTimeMillis()
                 pingsEnVuelo[idDestino] = contexto
@@ -87,7 +80,10 @@ class MotorPaquetes(
             } catch (e: TimeoutCancellationException) {
                 Log.w("MotorPaquetes", "Timeout global del Ping hacia $idDestino")
                 pingsEnVuelo.remove(idDestino)
-                pingsEnVuelo.values.remove(contexto) 
+                
+                // CORRECCIÓN: Registrar fallo en MotorUsuarios si hay timeout
+                motorUsuarios.registrarFalloPing(idDestino)
+                
                 ResultadoPing(false, "Tiempo de espera agotado", 0, 0)
             }
         }
@@ -108,7 +104,6 @@ class MotorPaquetes(
         pingsEnVuelo.remove(idDestino) 
         pingsEnVuelo[dataPing.id] = contexto
 
-        Log.d("MotorPaquetes", "Enviando DATA ID ${dataPing.id}. Esperando ACK...")
         enviarHaciaRuta(dataPing)
     }
 
@@ -119,11 +114,6 @@ class MotorPaquetes(
                 val miId = ManejadorEstado.obtenerIdCorto()
                 if (paquete.src == miId) return@launch
                 
-                Log.v("MotorPaquetes", "[FLUJO 4] Rx: ${paquete.tipo} de ${paquete.sender}")
-
-                // CORRECCIÓN CRÍTICA PARA TESIS:
-                // Solo aprendemos rutas de paquetes de CONTROL AODV (RREQ, RREP, ACK) o DATOS.
-                // El paquete ANN es de "Capa de Aplicación" y NO debe crear rutas AODV.
                 if (paquete.tipo != TipoPaquete.ANN) {
                     motorRutas.actualizarRuta(
                         Ruta(
@@ -149,14 +139,10 @@ class MotorPaquetes(
     }
 
     private fun manejarAnn(paquete: Paquete, hardwareAddr: String) {
-        Log.i("MotorPaquetes", "Procesando ANN de ${paquete.payload}")
-        
         val esNuevo = motorUsuarios.obtenerIdLargo(paquete.src) == null
         val nuevoUsuario = Usuario.desdeAnn(paquete.payload, paquete.src, System.currentTimeMillis())
         nuevoUsuario?.let { motorUsuarios.registrarOActualizar(it) }
 
-        // El ANN también sirve para descubrir vecinos FÍSICOS si no los teníamos
-        // (Aunque idealmente el Handshake ya lo hizo)
         val nuevoVecino = Vecino.crear(
             idNodo = paquete.payload,
             direccionHardware = hardwareAddr,
@@ -172,7 +158,6 @@ class MotorPaquetes(
     private fun manejarRreq(paquete: Paquete) {
         val miId = ManejadorEstado.obtenerIdCorto()
         if (paquete.dst == miId) {
-            Log.i("MotorPaquetes", "Soy destino RREQ. Respondiendo RREP.")
             val rrep = Paquete.crearRrep(miId, paquete.src, 10, paquete.t0, paquete.id)
             enviarHaciaRuta(rrep)
         } else if (paquete.ttl > 1) {
@@ -183,13 +168,10 @@ class MotorPaquetes(
     private fun manejarRrep(paquete: Paquete) {
         val miId = ManejadorEstado.obtenerIdCorto()
         if (paquete.dst == miId) {
-            Log.i("MotorPaquetes", "RREP Recibido. Ruta Establecida.")
-            
             val contexto = pingsEnVuelo[paquete.src]
             if (contexto != null) {
                 val ahora = System.currentTimeMillis()
                 contexto.latenciaRuta = ahora - contexto.t0Ruta
-                Log.i("MotorPaquetes", "Latencia Ruta: ${contexto.latenciaRuta}ms. Enviando DATA.")
                 enviarDataPing(paquete.src, contexto)
             }
         } else {
@@ -199,11 +181,7 @@ class MotorPaquetes(
 
     private fun manejarData(paquete: Paquete) {
         val miId = ManejadorEstado.obtenerIdCorto()
-        // Nota: DATA sí refresca rutas existentes (aprendizaje por tráfico)
-        motorRutas.buscarRuta(paquete.src) 
-
         if (paquete.dst == miId) {
-            Log.i("MotorPaquetes", "DATA recibido. Enviando ACK.")
             val ack = Paquete.crearAck(miId, paquete.src, 10, paquete.t0, paquete.id)
             enviarHaciaRuta(ack)
         } else {
@@ -213,7 +191,6 @@ class MotorPaquetes(
 
     private fun manejarAck(paquete: Paquete) {
         val miId = ManejadorEstado.obtenerIdCorto()
-
         if (paquete.dst == miId) {
             val idDataOriginal = paquete.refId ?: ""
             val contexto = pingsEnVuelo.remove(idDataOriginal)
@@ -221,7 +198,6 @@ class MotorPaquetes(
             if (contexto != null) {
                 val ahora = System.currentTimeMillis()
                 val latenciaData = ahora - contexto.t0Data
-                Log.i("MotorPaquetes", "ACK recibido. L.Ruta=${contexto.latenciaRuta}, L.Data=$latenciaData")
 
                 registrarMetricaUseCase?.ejecutar(
                     origen = paquete.dst,
@@ -248,10 +224,7 @@ class MotorPaquetes(
             }
         } else {
             if (paquete.tipo == TipoPaquete.DATA) {
-                // Si llegamos aquí con un DATA y no hay ruta, algo falló en la lógica previa
-                // o la ruta expiró justo en este milisegundo.
-                // Como ya manejamos el inicio de RREQ en enviarPing, aquí solo logueamos.
-                Log.e("MotorPaquetes", "Error: Intentando enviar DATA a ${paquete.dst} sin ruta.")
+                Log.e("MotorPaquetes", "Error: No hay ruta para DATA.")
             }
         }
     }
@@ -259,7 +232,6 @@ class MotorPaquetes(
     private fun reenviarBroadcast(paquete: Paquete) {
         val miId = ManejadorEstado.obtenerIdCorto()
         val listaVecinos = motorVecinos.vecinos.value
-
         listaVecinos.forEach { vecino ->
             if (vecino.idCorto != paquete.sender) {
                 val pReenviado = paquete.reenviado(miId)
