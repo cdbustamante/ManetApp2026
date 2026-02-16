@@ -12,7 +12,7 @@ import android.util.Log
 
 /**
  * Escucha cambios en el estado de WiFi Direct.
- * Lógica de resiliencia: Avisa tanto de conexiones como de desconexiones.
+ * CORRECCIÓN: Filtrado por Tipo de Dispositivo (Teléfonos) y Robustez.
  */
 class WifiDirectReceiver(
     private val manager: WifiP2pManager?,
@@ -25,11 +25,23 @@ class WifiDirectReceiver(
         when (intent.action) {
             WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
                 manager?.requestPeers(canal) { peers ->
-                    val target = peers.deviceList.firstOrNull()
-                    if (target != null && target.status == WifiP2pDevice.AVAILABLE) {
-                        Log.i("WiFiReceiver", "Dispositivo encontrado: ${target.deviceName}. Intentando conectar...")
+                    // FILTRO: Intentar conectar SOLO a Teléfonos ("10-") o Computadoras ("1-")
+                    // Evita conectarse a Impresoras ("3-"), TVs, etc.
+                    val target = peers.deviceList.find { device ->
+                        // "10-" es el prefijo estándar para Mobile Phone
+                        // "1-" es el prefijo para Computadora
+                        val esTelefono = device.primaryDeviceType?.startsWith("10-") == true
+                        val esPC = device.primaryDeviceType?.startsWith("1-") == true
+                        val estaDisponible = device.status == WifiP2pDevice.AVAILABLE
+                        
+                        (esTelefono || esPC) && estaDisponible
+                    }
+
+                    if (target != null) {
+                        Log.i("WiFiReceiver", "Dispositivo compatible encontrado: ${target.deviceName}. Intentando conectar...")
                         val config = WifiP2pConfig().apply {
                             deviceAddress = target.deviceAddress
+                            // groupOwnerIntent = 0 // Preferimos ser clientes
                         }
                         manager?.connect(canal, config, null)
                     }

@@ -38,12 +38,13 @@ class RepositorioManetImpl(
     private var bleConectado = false
 
     override fun iniciarServicios() {
-        Log.i("RepoManet", "[Fase 1] Iniciando Sensores Físicos...")
+        Log.i("RepoManet", "[Fase 1] Iniciando Sensores Físicos (Cluster $idCluster)...")
 
         hardwareScope.launch {
             if (esJefe) {
                 jefeAdvertiser = BleJefeAdvertiser(
                     context = context,
+                    idCluster = idCluster, // PASAMOS EL CLUSTER PARA GENERAR EL UUID CORRECTO
                     alRecibirDatos = { bytes, mac -> procesarEntradaFisica(bytes, mac) },
                     alDetectarNuevoMiembro = { mac ->
                         Log.i("RepoManet", "Físico: Cliente conectado ($mac)")
@@ -55,6 +56,7 @@ class RepositorioManetImpl(
             } else {
                 miembroScanner = BleMiembroScanner(
                     context = context,
+                    idCluster = idCluster, // PASAMOS EL CLUSTER PARA ESCANEAR SOLO EL UUID CORRECTO
                     alRecibirDatos = { bytes, mac -> procesarEntradaFisica(bytes, mac) },
                     alConectarConJefe = { mac ->
                         Log.i("RepoManet", "Físico: Conectado a Jefe ($mac)")
@@ -93,7 +95,7 @@ class RepositorioManetImpl(
             val idVecino = texto.substringAfter("|")
             val miClusterPrefix = "C${ManejadorEstado.nodoLocal?.clusterId ?: 1}_"
 
-            // FILTRO DE CLUSTER: Aceptar si el vecino es del mismo cluster O si SOY un PUENTE.
+            // FILTRO DE CLUSTER (SEGURIDAD LÓGICA REDUNDANTE PERO NECESARIA PARA WIFI)
             if (idVecino.startsWith(miClusterPrefix) || esPuente) {
                 Log.i("RepoManet", "Handshake aceptado de $idVecino (esPuente: $esPuente)")
                 val nuevoVecino = Vecino.crear(

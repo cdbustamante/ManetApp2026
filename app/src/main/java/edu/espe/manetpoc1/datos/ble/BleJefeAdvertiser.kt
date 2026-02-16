@@ -9,12 +9,14 @@ import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
+import edu.espe.manetpoc1.modelos.Utils
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 @SuppressLint("MissingPermission")
 class BleJefeAdvertiser(
     private val context: Context,
+    private val idCluster: Int,
     private val alRecibirDatos: (ByteArray, String) -> Unit,
     private val alDetectarNuevoMiembro: (String) -> Unit
 ) {
@@ -25,15 +27,16 @@ class BleJefeAdvertiser(
 
     private var gattServer: BluetoothGattServer? = null
 
-    private val SERVICE_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-    private val CHAR_UUID = UUID.fromString("00001102-0000-1000-8000-00805F9B34FB")
+    // UUIDs Dinámicos por Cluster
+    private val SERVICE_UUID: UUID = Utils.generarUuidServicio(idCluster)
+    private val CHAR_UUID: UUID = Utils.generarUuidCaracteristica(idCluster)
     private val CCC_DESCRIPTOR_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     // ---- Estado fino por cliente ----
     private val clientesConectados = ConcurrentHashMap<String, Boolean>()
 
     fun iniciarAnuncio() {
-        Log.d("BleJefe", "Iniciando servidor GATT + Advertising")
+        Log.d("BleJefe", "Iniciando servidor GATT + Advertising (Cluster $idCluster) -> $SERVICE_UUID")
         setupGattServer()
         startAdvertising()
     }
@@ -123,7 +126,7 @@ class BleJefeAdvertiser(
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-            Log.i("BleJefe", "Anuncio BLE iniciado correctamente.")
+            Log.i("BleJefe", "Anuncio BLE iniciado correctamente (Cluster $idCluster).")
         }
         override fun onStartFailure(errorCode: Int) {
             Log.e("BleJefe", "Fallo al iniciar anuncio: $errorCode")

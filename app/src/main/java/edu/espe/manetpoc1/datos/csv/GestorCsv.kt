@@ -15,9 +15,11 @@ import java.io.IOException
 
 /**
  * Clase encargada de la persistencia.
- * ESTRATEGIA HÍBRIDA:
- * 1. Escribe en tiempo real en carpeta privada (seguro y rápido).
- * 2. Al cerrar sesión, COPIA los archivos a la carpeta pública "Download" para fácil acceso.
+ * CORRECCIONES APLICADAS:
+ * 1. Limpieza al inicio (evita acumulación histórica).
+ * 2. Sincronización de hilos (evita corrupción).
+ * 3. Escapado de CSV (evita rotura por comas en payload).
+ * 4. Flush inmediato (minimiza pérdida en crash).
  */
 class GestorCsv(private val contexto: Context) {
 
@@ -31,36 +33,66 @@ class GestorCsv(private val contexto: Context) {
     private val HEADER_PAQUETES = "tipo,src,dst,sender,id_msg,ttl,hops,t0,ref_id,payload"
 
     fun inicializarArchivos() {
+        // CORRECCIÓN 1: Borrar archivos previos para iniciar sesión limpia
+        borrarSiExiste(NOMBRE_METRICAS)
+        borrarSiExiste(NOMBRE_NODO)
+        borrarSiExiste(NOMBRE_PAQUETES)
+
+        // Crear nuevos con cabeceras
         escribirPrivado(NOMBRE_METRICAS, HEADER_METRICAS, null)
         escribirPrivado(NOMBRE_NODO, HEADER_NODO, null)
         escribirPrivado(NOMBRE_PAQUETES, HEADER_PAQUETES, null)
     }
 
+    private fun borrarSiExiste(nombre: String) {
+        try {
+            val file = File(contexto.getExternalFilesDir(null), nombre)
+            if (file.exists()) {
+                file.delete()
+            }
+        } catch (e: Exception) {
+            Log.e("GestorCsv", "Error borrando archivo antiguo $nombre", e)
+        }
+    }
+
+    @Synchronized // CORRECCIÓN 2: Evita corrupción por concurrencia
     fun registrarMetricaLatencia(origen: String, destino: String, lRuta: Long, lData: Long, lTotal: Long) {
         val fila = "$origen,$destino,$lRuta,$lData,$lTotal"
         escribirPrivado(NOMBRE_METRICAS, HEADER_METRICAS, fila)
     }
 
+    @Synchronized // CORRECCIÓN 2
     fun registrarPaqueteEnviado(p: Paquete) {
-        val fila = "${p.tipo},${p.src},${p.dst},${p.sender},${p.id},${p.ttl},${p.hops},${p.t0},${p.refId ?: "-"},${p.payload}"
+        // CORRECCIÓN 3: Sanitizar Payload (escapar comillas y envolver)
+        val payloadSeguro = "\"${p.payload.replace("\"", "\"\"")}\""
+        
+        val fila = "${p.tipo},${p.src},${p.dst},${p.sender},${p.id},${p.ttl},${p.hops},${p.t0},${p.refId ?: "-"},$payloadSeguro"
         escribirPrivado(NOMBRE_PAQUETES, HEADER_PAQUETES, fila)
     }
 
+    @Synchronized // CORRECCIÓN 2
     fun registrarDatosNodoFinal(datosFila: String) {
         escribirPrivado(NOMBRE_NODO, HEADER_NODO, datosFila)
         // AL FINAL: Exportamos todo a público
         exportarA_DescargasPublicas()
     }
 
+    // Método privado auxiliar para escritura segura
     private fun escribirPrivado(nombre: String, header: String, fila: String?) {
         try {
             val file = File(contexto.getExternalFilesDir(null), nombre)
             val esNuevo = !file.exists()
+            // FileWriter en modo append=true
             val writer = FileWriter(file, true)
+            
             if (esNuevo) writer.append(header).append("\n")
             if (fila != null) writer.append(fila).append("\n")
+            
+            writer.flush() // CORRECCIÓN 4: Forzar escritura a disco inmediatamente
             writer.close()
-        } catch (e: Exception) { Log.e("GestorCsv", "Error escritura privada", e) }
+        } catch (e: Exception) { 
+            Log.e("GestorCsv", "Error escritura privada", e) 
+        }
     }
 
     /**

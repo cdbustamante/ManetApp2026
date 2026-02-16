@@ -3,11 +3,14 @@ package edu.espe.manetpoc1.datos.ble
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
+import edu.espe.manetpoc1.modelos.Utils
 import kotlinx.coroutines.*
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -16,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @SuppressLint("MissingPermission")
 class BleMiembroScanner(
     private val context: Context,
+    private val idCluster: Int,
     private val alRecibirDatos: (ByteArray, String) -> Unit,
     private val alConectarConJefe: (String) -> Unit
 ) {
@@ -30,8 +34,9 @@ class BleMiembroScanner(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    private val SERVICE_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-    private val CHAR_UUID = UUID.fromString("00001102-0000-1000-8000-00805F9B34FB")
+    // UUIDs Dinámicos por Cluster
+    private val SERVICE_UUID: UUID = Utils.generarUuidServicio(idCluster)
+    private val CHAR_UUID: UUID = Utils.generarUuidCaracteristica(idCluster)
     private val CCC_DESCRIPTOR_UUID =
         UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
@@ -46,18 +51,26 @@ class BleMiembroScanner(
             Log.e("BleMiembro", "BluetoothLeScanner no disponible.")
             return
         }
-        Log.d("BleMiembro", "Iniciando escaneo BLE (buscando Jefe)...")
-        leScanner.startScan(scanCallback)
+        Log.d("BleMiembro", "Iniciando escaneo BLE para Cluster $idCluster (buscando $SERVICE_UUID)...")
+        
+        // FILTRO DE HARDWARE: Solo notifica si encuentra el UUID de MI CLUSTER
+        val filter = ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(SERVICE_UUID))
+            .build()
+            
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY) // Búsqueda agresiva
+            .build()
+
+        leScanner.startScan(listOf(filter), settings, scanCallback)
     }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val record = result.scanRecord
-            if (record?.serviceUuids?.any { it.uuid == ParcelUuid(SERVICE_UUID).uuid } == true) {
-                Log.i("BleMiembro", "Jefe encontrado: ${result.device.address}")
-                scanner?.stopScan(this)
-                conectarAlJefe(result.device)
-            }
+            // Gracias al filtro, si entra aquí YA ES SEGURO que es mi Jefe
+            Log.i("BleMiembro", "¡Jefe de Cluster $idCluster encontrado!: ${result.device.address}")
+            scanner?.stopScan(this)
+            conectarAlJefe(result.device)
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -105,7 +118,7 @@ class BleMiembroScanner(
                 gatt.getService(SERVICE_UUID)?.getCharacteristic(CHAR_UUID)
 
             if (caracteristica == null) {
-                Log.e("BleMiembro", "Característica BLE no encontrada.")
+                Log.e("BleMiembro", "Característica BLE no encontrada ($CHAR_UUID).")
                 return
             }
 

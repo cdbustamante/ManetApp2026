@@ -43,4 +43,22 @@ object Utils {
 
     // Helper para generar IDs únicos cortos (4 chars)
     fun uuidCorto(): String = UUID.randomUUID().toString().substring(0, 4).uppercase()
+
+    // --- NUEVO: Generación Dinámica de UUIDs por Cluster ---
+    // Cambia el segmento "110X" del UUID base para diferenciar canales.
+    // Cluster 1 -> 00001101...
+    // Cluster 2 -> 00001102...
+    fun generarUuidServicio(clusterId: Int): UUID {
+        val idSeguro = if (clusterId < 1) 1 else clusterId
+        val hexCluster = idSeguro.toString() // Simple para 1 dígito (1..9)
+        // Base Bluetooth SIG pero modificada en el tercer bloque
+        return UUID.fromString("0000110${hexCluster}-0000-1000-8000-00805F9B34FB")
+    }
+
+    // Usamos el mismo patrón para la Característica, aunque podría ser estática.
+    fun generarUuidCaracteristica(clusterId: Int): UUID {
+        val idSeguro = if (clusterId < 1) 1 else clusterId
+        val hexCluster = idSeguro.toString()
+        return UUID.fromString("0000111${hexCluster}-0000-1000-8000-00805F9B34FB")
+    }
 }
